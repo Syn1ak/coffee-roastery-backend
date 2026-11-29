@@ -48,8 +48,8 @@ Rules:
 | 3a | A database with no ORM | spike | **done** — 2026-10-07 · deleted at 3-grad |
 | 3b | Rows ↔ objects: the DbContext | real | **done** — 2026-10-18 · `ShopDb`, `CoffeeConfiguration`, EF-backed `CoffeeRepository` stay |
 | 3c | Schema changes as code: migrations | real | **done** — 2026-10-21 · `InitialCreate` migration stays, hand runner deleted |
-| 3d | Starting data: seeding | real | **next** — gate passed 2026-10-21 (Q22, Q26) |
-| 3-grad | Graduation: Steps 2 + 3 | graduation | not started |
+| 3d | Starting data: seeding | real | **done** — 2026-11-29 · `SampleCoffees` startup seeder (Development only) stays; `HasData` tried and rejected |
+| 3-grad | Graduation: Steps 2 + 3 | graduation | **next** |
 
 Commit after each. Small revertable commits are part of the method. Commit titles use
 the `2x: ...` / `3x: ...` prefix so history maps to exercises; graduation commits use
@@ -623,6 +623,22 @@ passed 2026-10-21.
    file, then remove it. Answer: which databases will get these rows? What did it force
    you to do about `Id`? Could you call `Publish()`? At most 15 minutes. The answers
    matter more than a working result.
+
+### Step 6 outcome (2026-11-29)
+
+`HasData` tried with one coffee, then removed (no migration kept):
+
+- A real `Coffee` instance failed: `Version` is a shadow property, so the object has
+  nowhere to carry it. Only an anonymous object works.
+- `Id = Guid.CreateVersion7()` gave a new key on every `migrations add`, so each new
+  migration did `DeleteData` of the old row plus `InsertData` of a new one. Seed keys
+  must be hand-written constants.
+- `Status = Published` with no prices was accepted. `HasData` never calls `Publish()`, so
+  domain rules are skipped.
+
+Teach-back: samples stay in the startup seeder because a migration runs on every
+database, the live shop included (breaks Q26, and R-10 means it could never be removed),
+and because `HasData` writes raw values, so the `Coffee` rules never run.
 
 ### → Read now
 - [Collection expressions](https://learn.microsoft.com/dotnet/csharp/language-reference/operators/collection-expressions) ·
