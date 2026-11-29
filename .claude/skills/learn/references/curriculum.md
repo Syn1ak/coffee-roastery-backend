@@ -49,7 +49,7 @@ Rules:
 | 3b | Rows ↔ objects: the DbContext | real | **done** — 2026-10-18 · `ShopDb`, `CoffeeConfiguration`, EF-backed `CoffeeRepository` stay |
 | 3c | Schema changes as code: migrations | real | **done** — 2026-10-21 · `InitialCreate` migration stays, hand runner deleted |
 | 3d | Starting data: seeding | real | **done** — 2026-11-29 · `SampleCoffees` startup seeder (Development only) stays; `HasData` tried and rejected |
-| 3-grad | Graduation: Steps 2 + 3 | graduation | **next** |
+| 3-grad | Graduation: Steps 2 + 3 | graduation | **current** |
 
 Commit after each. Small revertable commits are part of the method. Commit titles use
 the `2x: ...` / `3x: ...` prefix so history maps to exercises; graduation commits use
@@ -656,3 +656,39 @@ and because `HasData` writes raw values, so the `Coffee` rules never run.
 - [Owned entity types](https://learn.microsoft.com/ef/core/modeling/owned-entities) — the owned-type part of seeding
 - [What's new in EF Core 9](https://learn.microsoft.com/ef/core/what-is-new/ef-core-9.0/whatsnew) — the seeding changes
 - [Bogus](https://github.com/bchavez/Bogus) — generated fake data, once three hand-written coffees stop being enough
+
+---
+
+## 3-grad — Graduation: Steps 2 + 3
+
+**Goal (graduation):** no toy code left from Steps 2 and 3. `/health` reports the real
+database. Infrastructure wires itself.
+
+**Business:** none — removes spikes and moves wiring. Gate passed 2026-11-29.
+
+### Decided 2026-11-29
+
+- **Database down = `Unhealthy`** (503 from `/health`). Nothing works without it, so
+  "degraded" would be a lie. Today this only changes what `curl /health` shows; the
+  multi-instance / load-balancer effect matters from deployment on.
+- **Option A2: Infrastructure owns its own `DatabaseSettings`** (`[Required]
+  ConnectionString`), bound and validated inside `AddInfrastructure(IConfiguration)` with
+  `ValidateOnStart`, the 2c way. `RoasterySettings` loses `ConnectionString`; the config
+  section and the environment variable name move. A1 (pass a plain string) rejected: it
+  bypasses the options pipeline and leaves `RoasterySettings` mixing shop and database
+  settings.
+
+### The task
+
+1. Delete the Step 2 toys: `HopperMonitor`, `/hopper`, `/hopper/summary`,
+   `HopperHealthCheck`, `HealthController`, `AddControllers` / `MapControllers`.
+2. Delete the 3a raw-SQL endpoints (`POST /coffees`, `GET /coffees`) and their DTOs.
+   They were already broken: the EF `coffees` table replaced the 3a one.
+3. `DatabaseSettings` + `AddInfrastructure()` in `Shop.Infrastructure`. Move the config
+   key; prove a missing connection string still stops the app.
+4. `CoffeeRepository` becomes `internal`.
+5. Database health check, hand-written first (`Unhealthy` when Postgres is down). Stop
+   Postgres and time the `curl`. Then compare with `AddDbContextCheck<ShopDb>()` and keep
+   one.
+6. Rename `Persistance` → `Persistence`; `dotnet ef migrations list` still finds
+   `InitialCreate`.
