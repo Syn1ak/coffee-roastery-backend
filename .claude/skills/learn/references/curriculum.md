@@ -692,3 +692,15 @@ database. Infrastructure wires itself.
    one.
 6. Rename `Persistance` → `Persistence`; `dotnet ef migrations list` still finds
    `InitialCreate`.
+
+### Status (2026-11-30)
+
+- Steps 1–4 and 6 done.
+- Step 5: hand-written `DatabaseHealthCheck` landed in `Shop.Api/HealthChecks` (option 1:
+  Api owns the check; option 2, registering it inside `AddInfrastructure`, was
+  considered). Driver-level `SELECT 1` through `NpgsqlDataSource`; `Unhealthy` →
+  503. Claude wrote the check at the user's request, so **teach-back is still owed**:
+  where `_dataSource` comes from, why `SELECT 1`, what turns 200 into 503, why `stop`
+  answers fast but `pause` hangs (and who waits), why startup crashed with Postgres
+  paused (Development seeding), why the description hides the exception message.
+- Still open in step 5: compare with `AddDbContextCheck<ShopDb>()` and keep one.

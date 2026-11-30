@@ -34,7 +34,8 @@ builder.Services.AddScoped<RetireCoffeeHandler>();
 builder.Services.AddScoped<ChangeBagPriceHandler>(); 
 
 
-builder.Services.AddHealthChecks();
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database");
 
 var app = builder.Build();
 

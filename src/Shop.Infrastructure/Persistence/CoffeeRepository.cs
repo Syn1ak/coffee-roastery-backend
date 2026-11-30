@@ -4,7 +4,7 @@ using Shop.Domain.Catalog;
 
 namespace Shop.Infrastructure.Persistence;
 
-public class CoffeeRepository : ICoffeeRepository
+internal class CoffeeRepository : ICoffeeRepository
 {
     private readonly ShopDb _db;
 
