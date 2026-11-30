@@ -1,8 +1,6 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Options;
-using Npgsql;
 using Shop.Api.Coffee;
 using Shop.Api.Configuration;
 using Shop.Api.HealthChecks;
@@ -12,8 +10,8 @@ using Shop.Application.Catalog.PublishCoffee;
 using Shop.Application.Catalog.RetireCoffee;
 using Shop.Domain;
 using Shop.Domain.Catalog;
+using Shop.Infrastructure;
 using Shop.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 using Shop.Infrastructure.Persistence.Seeding;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -29,16 +27,7 @@ builder.Services.AddOptions<RoasterySettings>()
     .ValidateDataAnnotations()
     .ValidateOnStart();
 
-builder.Services.AddSingleton((sp) =>
-{
-    RoasterySettings settings = sp.GetRequiredService<IOptions<RoasterySettings>>().Value;
-    return NpgsqlDataSource.Create(settings.ConnectionString);
-});
-
-builder.Services.AddDbContext<ShopDb>((sp, o) =>
-    o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>()));
-
-builder.Services.AddScoped<ICoffeeRepository, CoffeeRepository>(); 
+builder.Services.AddInfrastructure(builder.Configuration);
 
 builder.Services.AddScoped<PublishCoffeeHandler>();
 builder.Services.AddScoped<RetireCoffeeHandler>();
