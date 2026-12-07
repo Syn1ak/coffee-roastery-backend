@@ -49,7 +49,7 @@ Rules:
 | 3b | Rows ↔ objects: the DbContext | real | **done** — 2026-10-18 · `ShopDb`, `CoffeeConfiguration`, EF-backed `CoffeeRepository` stay |
 | 3c | Schema changes as code: migrations | real | **done** — 2026-10-21 · `InitialCreate` migration stays, hand runner deleted |
 | 3d | Starting data: seeding | real | **done** — 2026-11-29 · `SampleCoffees` startup seeder (Development only) stays; `HasData` tried and rejected |
-| 3-grad | Graduation: Steps 2 + 3 | graduation | **current** |
+| 3-grad | Graduation: Steps 2 + 3 | graduation | **done** — 2026-12-07 · hand-written `DatabaseHealthCheck` kept over `AddDbContextCheck` |
 
 Commit after each. Small revertable commits are part of the method. Commit titles use
 the `2x: ...` / `3x: ...` prefix so history maps to exercises; graduation commits use
@@ -704,3 +704,21 @@ database. Infrastructure wires itself.
   answers fast but `pause` hangs (and who waits), why startup crashed with Postgres
   paused (Development seeding), why the description hides the exception message.
 - Still open in step 5: compare with `AddDbContextCheck<ShopDb>()` and keep one.
+
+### Status (2026-12-07) — done
+
+- Teach-back for step 5 given. Gaps corrected: the scope is created by
+  `HealthCheckService`, not `ActivatorUtilities`; the container creates the
+  `NpgsqlDataSource` singleton once; `ResultStatusCodes` maps `Unhealthy` → 503; the
+  health-check system itself has no timeout (infinite by default), so the whole chain waits.
+- Comparison run with both checks registered side by side (`database`, `database-ef`):
+  both `Unhealthy` → 503 on `docker stop` and `docker pause`. Only the hand-written check
+  records the reason (description + exception in the log). `CanConnectAsync` swallows the
+  exception, so `database-ef` logs `'(null)'`.
+- **Decision: keep the hand-written `DatabaseHealthCheck`** — it says why the database is
+  unhealthy. The EF check and its package were removed again.
+- Observed: `docker stop` with a pooled connection gives `57P01` (Postgres closes open
+  connections on shutdown), not "connection refused". `docker pause` took **60 s**: 30 s
+  `Command Timeout`, then Npgsql's attempt to cancel the query opens a separate connection
+  that hangs for `Timeout` (15 s), twice. Per-check timeout (`AddCheck(..., timeout:)`)
+  not set — left for when probes exist.
