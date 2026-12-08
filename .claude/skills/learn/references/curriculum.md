@@ -50,13 +50,19 @@ Rules:
 | 3c | Schema changes as code: migrations | real | **done** — 2026-10-21 · `InitialCreate` migration stays, hand runner deleted |
 | 3d | Starting data: seeding | real | **done** — 2026-11-29 · `SampleCoffees` startup seeder (Development only) stays; `HasData` tried and rejected |
 | 3-grad | Graduation: Steps 2 + 3 | graduation | **done** — 2026-12-07 · hand-written `DatabaseHealthCheck` kept over `AddDbContextCheck` |
+| 4a | Failures → one error shape (global exception handling) | real | **in progress** — handed out 2026-12-07 |
+| 4b | Rejecting bad input (request validation) | real | planned |
+| 4c | Logs a machine can search (structured logging, correlation IDs) | real | planned |
+| 4d | The API describes itself (OpenAPI document) | real | planned |
+| 4-grad | Graduation: Step 4 | graduation | planned |
+| 5 | Local orchestration (Docker Compose → Aspire host) | real | planned |
 
 Commit after each. Small revertable commits are part of the method. Commit titles use
 the `2x: ...` / `3x: ...` prefix so history maps to exercises; graduation commits use
 `3-grad: ...`.
 
 Step 3 rows after 3a are a planned order only — their full text gets written when we
-reach them.
+reach them. The same holds for Step 4 rows after 4a and for Step 5.
 
 ### Why this order
 
@@ -722,3 +728,173 @@ database. Infrastructure wires itself.
   `Command Timeout`, then Npgsql's attempt to cancel the query opens a separate connection
   that hangs for `Timeout` (15 s), twice. Per-check timeout (`AddCheck(..., timeout:)`)
   not set — left for when probes exist.
+
+---
+
+# Step 4 — The API's edge: errors, input, logs, contract
+
+`.claude/ROADMAP.md` Phase 0 rows: "Global exception handling · Covers: middleware,
+`IExceptionHandler`, `ProblemDetails`", "Request validation · Covers: FluentValidation,
+model binding", "Structured logging · Covers: Serilog, log enrichment, correlation IDs",
+"OpenAPI document · Covers: `Microsoft.AspNetCore.OpenApi`, schema generation, client
+codegen". "Docker Compose / Aspire host" is Step 5.
+
+Order agreed 2026-12-07.
+
+### Why this order
+
+- **4a errors first.** The naive version already exists: the same three-branch try/catch
+  is copied into every catalog endpoint in `Program.cs`, and the 422 body is a bare
+  string. The wall is already visible.
+- **4b validation second.** A rejected request is also an error response. It must reuse
+  the error shape chosen in 4a, not invent a second one.
+- **4c logging third.** The global error handler from 4a is the one place that sees every
+  unhandled exception, so it is where structured logs and a correlation ID first pay off.
+- **4d OpenAPI fourth.** It documents endpoints and their error responses, so it comes
+  once those responses have stopped changing. 4a shrinks the endpoints' return types,
+  and that change shows up in the document.
+
+### What Step 4 leaves behind
+
+All four exercises are real. Their code lives in `Shop.Api`, except validators, which
+4b places (the user's decision then). **4-grad** removes whatever 4a–4d leave
+half-done, such as the stale `weatherforecast` request in `Shop.Api.http` if it still
+exists.
+
+---
+
+## Exercise 4a — Where does a failure become an HTTP response, and who decides its shape?
+
+**Goal (real):** one place in the app turns every failure into one response shape. The
+endpoints stop catching exceptions. Builds the roadmap Phase 0 row "Global exception
+handling". The code lives in `Shop.Api`: the endpoints in `Program.cs`, plus a folder
+for the error handling (name and place are yours). The first draft is the try/catch
+already in `Program.cs`. The wall is hit there and fixed in place. No spike.
+
+**Business:** Q24, Q25 — the coffee rules whose `DomainException`s become responses.
+Both ✅. The response format is API design, not business. Gate passed 2026-12-07.
+
+### The problem
+
+A client calls the shop: a web page, a phone app, a script. Sometimes the call fails.
+The coffee is retired. The price is negative. Someone else changed the coffee first.
+The URL names a bag size the shop does not sell. The body is not valid JSON. The
+database is down. There is a plain bug. The client must tell these apart by reading
+the response, with one piece of parsing code. The live shop must never show a stranger
+the inside of the server, yet a developer must still be able to find out what went
+wrong.
+
+### The task
+
+**Setup (mechanics):**
+- Replace the stale `weatherforecast` request in `Shop.Api.http` with one request per
+  case in step 1.
+- Get coffee ids: `docker compose exec db psql -U shop -d shop -c "select id, name, status from coffees;"`.
+  Santos is retired. Huila is a draft.
+- Production run: the connection string lives only in `appsettings.Development.json`,
+  and `launchSettings.json` forces Development. So run
+  `ASPNETCORE_ENVIRONMENT=Production Database__ConnectionString="Host=localhost;Port=5432;Database=shop;Username=shop;Password=devpass" dotnet run --project src/Shop.Api --no-launch-profile`
+  (it then listens on `http://localhost:5000`).
+
+1. **Survey — be the client.** Trigger each failure. For each, write down the status
+   code, the `Content-Type` and the body:
+   - a. retire Santos (already retired)
+   - b. set Yirgacheffe's `Grams250` price to `-1`
+   - c. set a price where the URL says `Grams500`
+   - d. set a price with a body that is not JSON: `{ "amount": `
+   - e. publish a random Guid that does not exist
+   - f. `docker compose stop db`, then `GET /catalog/published-coffees`
+     (`docker compose start db` afterwards)
+
+   Run the whole survey twice: in Development, then in Production. Put it in one table.
+   **One sentence:** how many different error shapes must a client parse? What does
+   Development leak, and what does Production leave the client with?
+2. **Naive fix.** Design your own error body: a small type with the fields you think a
+   client needs. Make every catch block in all three endpoints return it, by hand.
+   **One sentence:** what got worse?
+3. **The wall.** Two more requirements. Meet them in the same hand-written way:
+   - Case f, and any bug, must also come back in your shape as a 500, in every endpoint
+     including the GET. Production must show no exception text and no stack trace. A
+     developer reading the server log must still be able to match the log line to the
+     response a client reports.
+   - Cases c and d must also come back in your shape. Try. Find out where in the request
+     your `try` begins, and where these two failures happen.
+
+   **One sentence each:** how many places must a fifth endpoint copy? Why can no
+   `try` inside the endpoint ever catch c and d?
+
+   *This step is meant to hurt — the copies are the point. The second bullet cannot be
+   finished from inside an endpoint; finding out why is the lesson.*
+4. **The fix in one place.** Now read the "after the wall" links. Replace your copies
+   with the framework's single place. Decide, and say why:
+   - one handler that maps every exception type, or one handler per type, chained?
+   - does `DomainException.Message` reach the client? (It is written for people. An
+     unknown exception's message never does.)
+   - a broken rule stays 422, or becomes 400?
+
+   Then delete every try/catch from the endpoints. Note what disappears from their
+   return types — it matters again in 4d.
+5. **Re-run the survey** from step 1 in both environments. Add an "after" column.
+6. **Teach-back.** Where in the request pipeline does the handler sit, and why does its
+   position matter? What happens to an exception type nobody maps? Why do c and d now
+   arrive in the same shape? In Production, what does a client see for a bug, and how
+   does a developer find that bug in the log?
+
+Commit as `4a: ...`.
+
+### → Read now
+
+- [Exceptions and exception handling (C#)](https://learn.microsoft.com/dotnet/csharp/fundamentals/exceptions/) — `try`/`catch` order, exception types
+- [Switch expression](https://learn.microsoft.com/dotnet/csharp/language-reference/operators/switch-expression) — mapping a type to a status code
+- [Records](https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/record) — your error body type
+- [Use multiple environments](https://learn.microsoft.com/aspnet/core/fundamentals/environments) — why Development and Production behave differently
+- [Create responses in Minimal API apps](https://learn.microsoft.com/aspnet/core/fundamentals/minimal-apis/responses) — `TypedResults`, `Results<...>`
+- [Use .http files](https://learn.microsoft.com/aspnet/core/test/http-files) — the survey requests
+
+### → Read only after you hit the wall (step 3)
+
+- [Handle errors in ASP.NET Core APIs](https://learn.microsoft.com/aspnet/core/fundamentals/error-handling-api)
+- [ASP.NET Core middleware](https://learn.microsoft.com/aspnet/core/fundamentals/middleware/) — the pipeline, and why order matters
+- [Handle errors in ASP.NET Core](https://learn.microsoft.com/aspnet/core/fundamentals/error-handling) — the general page
+
+### → Deeper, once it works
+
+- [RFC 9457 — Problem Details for HTTP APIs](https://www.rfc-editor.org/rfc/rfc9457) — the standard behind the shape
+- [Parameter binding in Minimal APIs](https://learn.microsoft.com/aspnet/core/fundamentals/minimal-apis/parameter-binding) — binding failures, cases c and d
+- [ExceptionHandler middleware source](https://github.com/dotnet/aspnetcore/tree/main/src/Middleware/Diagnostics/src/ExceptionHandler)
+
+### Status (2026-12-08)
+
+- Step 1 done. Survey, Development | Production:
+  a/b `422` JSON string (`"Already retired."`) | same · c/d `400` `text/plain` stack trace
+  + request headers | `400` empty, nothing logged (binding failure logs at Debug) ·
+  e `404` empty | same · f `500` `text/plain` stack trace with source paths | `500`
+  empty, trace in the Kestrel log with a request id the client never gets.
+- User's answer: three shapes (JSON string, plain-text stack trace, empty body);
+  Development leaks stack trace + headers; Production leaves only the status code.
+- Explained along the way (user asked): the developer exception page added by
+  `WebApplication` in Development, `ThrowOnBadRequest` for binding failures, lambdas and
+  parameter binding, `TypedResults` / `Results<…>`. Study notes were written to `docs/study/4a-read-now.md` and removed by the user after reading.
+- Next: step 2 (own error body, by hand in every catch).
+- Step 2 decided 2026-12-08: error body `ApiError(Title, Detail, Code)` in
+  `Shop.Api/Errors/ApiError.cs`; no status in the body (the HTTP status already says
+  it); no stack trace ever (it goes to the log); a log-matching id is step 3's job.
+  404 also returns `ApiError` (option b: one shape for every non-2xx). Claude wrote the
+  code at the user's request ("just give me the code"), so **teach-back is owed**.
+  Codes are per exception type for now (`domain.rule-broken`, `coffee.conflict`,
+  `coffee.not-found`). Per-rule codes would need `DomainException` to carry a code: a
+  Domain change, the user's call. Verified a, b, e by curl; 409 not re-verified.
+- Step 2 closed 2026-12-08. "What got worse": the two catch blocks repeat in every
+  endpoint. Teach-back gaps corrected: the string body was JSON before too (a JSON
+  string; now a JSON object); `Conflict()` → `Conflict<T>` because `TypedResults.X(value)`
+  returns the generic type of its value; the ternary compiles because C# 9 target-types
+  it to the declared `Results<…>` return type and uses its implicit conversions;
+  camelCase comes from minimal APIs' `JsonSerializerDefaults.Web`.
+- Next: step 3 (500s in `ApiError`, log-matching id, try c/d).
+- Follow-up to step 2 (user's request, Claude wrote it, 2026-12-08): `DomainException`
+  now carries a `Code` (`DomainException(string code, string message)`), one code per
+  rule at each throw site in `Coffee.cs` (`money.negative`, `money.too-many-decimals`,
+  `money.currency-not-sold`, `coffee.retired-cannot-change`, `coffee.price-zero`,
+  `coffee.already-retired`, `coffee.retired-cannot-be-published`, `coffee.no-price`);
+  the 422 `ApiError.Code` is `e.Code`. 409 `Detail` is now "Reload the coffee and try
+  again." Verified 4 rules by curl; 409 not re-verified.
