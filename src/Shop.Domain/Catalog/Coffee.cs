@@ -27,9 +27,9 @@ public record Money
 
     public Money(decimal amount, string currency)
     {
-        if (amount < 0) throw new DomainException("Money can't be negative.");
-        if (decimal.Round(amount, 2) != amount) throw new DomainException("Max 2 decimal places.");
-        if (currency != "EUR") throw new DomainException("Only EUR is sold.");
+        if (amount < 0) throw new DomainException("money.negative", "Money can't be negative.");
+        if (decimal.Round(amount, 2) != amount) throw new DomainException("money.too-many-decimals", "Max 2 decimal places.");
+        if (currency != "EUR") throw new DomainException("money.currency-not-sold", "Only EUR is sold.");
         Amount = amount;
         Currency = currency;
     }
@@ -74,8 +74,8 @@ public class Coffee
 
     public void SetPrice(BagSize size, Money price)
     {
-        if (Status == CoffeeStatus.Retired) throw new DomainException("Retired coffee can't change.");
-        if (price.Amount == 0) throw new DomainException("A bag must cost something.");
+        if (Status == CoffeeStatus.Retired) throw new DomainException("coffee.retired-cannot-change", "Retired coffee can't change.");
+        if (price.Amount == 0) throw new DomainException("coffee.price-zero", "A bag must cost something.");
         _prices.RemoveAll(p => p.Size == size);
         _prices.Add(new BagPrice(size, price));
     }
@@ -83,16 +83,16 @@ public class Coffee
     public void Retire()
     {
         if (Status == CoffeeStatus.Retired)
-            throw new DomainException("Already retired.");
+            throw new DomainException("coffee.already-retired", "Already retired.");
         Status = CoffeeStatus.Retired;
     }
 
     public void Publish()
     {
         if (Status == CoffeeStatus.Retired)
-            throw new DomainException("Retired coffee can't be published.");
+            throw new DomainException("coffee.retired-cannot-be-published", "Retired coffee can't be published.");
         if (_prices.Count <= 0) 
-            throw new DomainException("Coffee needs a price and bag size to be published.");
+            throw new DomainException("coffee.no-price", "Coffee needs a price and bag size to be published.");
         Status = CoffeeStatus.Published;
     }
 }

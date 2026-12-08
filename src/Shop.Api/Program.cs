@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Shop.Api.Coffee;
 using Shop.Api.Configuration;
+using Shop.Api.Errors;
 using Shop.Api.HealthChecks;
 using Shop.Application.Catalog;
 using Shop.Application.Catalog.ChangeBagPrice;
@@ -57,54 +58,60 @@ catalog.MapGet("/published-coffees", async (ICoffeeRepository coffeeRepository, 
     return await coffeeRepository.ListPublishedAsync(ct);
 });
 
-catalog.MapPost("/coffees/{id:guid}/publish", async Task<Results<NoContent, NotFound, UnprocessableEntity<string>, Conflict>> (Guid id, PublishCoffeeHandler handler, CancellationToken ct) =>
+catalog.MapPost("/coffees/{id:guid}/publish", async Task<Results<NoContent, NotFound<ApiError>, UnprocessableEntity<ApiError>, Conflict<ApiError>>> (Guid id, PublishCoffeeHandler handler, CancellationToken ct) =>
 {
     try
     {
         bool found = await handler.HandleAsync(id, ct);
-        return found ? TypedResults.NoContent() : TypedResults.NotFound();
+        return found
+            ? TypedResults.NoContent()
+            : TypedResults.NotFound(new ApiError("Coffee not found", $"Coffee {id} does not exist.", "coffee.not-found"));
     }
     catch (DomainException e)
     {
-        return TypedResults.UnprocessableEntity(e.Message);
+        return TypedResults.UnprocessableEntity(new ApiError("Business rule broken", e.Message, e.Code));
     }
     catch (CoffeeConflictException)
     {
-        return TypedResults.Conflict();
+        return TypedResults.Conflict(new ApiError("Coffee was changed by someone else", "Reload the coffee and try again.", "coffee.conflict"));
     }
 });
 
-catalog.MapPost("/coffees/{id:guid}/retire", async Task<Results<NoContent, NotFound, UnprocessableEntity<string>, Conflict>> (Guid id, RetireCoffeeHandler handler, CancellationToken ct) =>
+catalog.MapPost("/coffees/{id:guid}/retire", async Task<Results<NoContent, NotFound<ApiError>, UnprocessableEntity<ApiError>, Conflict<ApiError>>> (Guid id, RetireCoffeeHandler handler, CancellationToken ct) =>
 {
     try
     {
         bool found = await handler.HandleAsync(id, ct);
-        return found ? TypedResults.NoContent() : TypedResults.NotFound();
+        return found
+            ? TypedResults.NoContent()
+            : TypedResults.NotFound(new ApiError("Coffee not found", $"Coffee {id} does not exist.", "coffee.not-found"));
     }
     catch (DomainException e)
     {
-        return TypedResults.UnprocessableEntity(e.Message);
+        return TypedResults.UnprocessableEntity(new ApiError("Business rule broken", e.Message, e.Code));
     }
     catch (CoffeeConflictException)
     {
-        return TypedResults.Conflict();
+        return TypedResults.Conflict(new ApiError("Coffee was changed by someone else", "Reload the coffee and try again.", "coffee.conflict"));
     }
 });
 
-catalog.MapPut("/coffees/{id:guid}/prices/{size}", async Task<Results<NoContent, NotFound, UnprocessableEntity<string>, Conflict>> (Guid id, BagSize size, ChangeBagPriceRequest payload, ChangeBagPriceHandler handler, CancellationToken ct) =>
+catalog.MapPut("/coffees/{id:guid}/prices/{size}", async Task<Results<NoContent, NotFound<ApiError>, UnprocessableEntity<ApiError>, Conflict<ApiError>>> (Guid id, BagSize size, ChangeBagPriceRequest payload, ChangeBagPriceHandler handler, CancellationToken ct) =>
 {
     try
     {
         bool found = await handler.HandleAsync(id, size, payload.Amount, ct);
-        return found ? TypedResults.NoContent() : TypedResults.NotFound();
+        return found
+            ? TypedResults.NoContent()
+            : TypedResults.NotFound(new ApiError("Coffee not found", $"Coffee {id} does not exist.", "coffee.not-found"));
     }
     catch (DomainException e)
     {
-        return TypedResults.UnprocessableEntity(e.Message);
+        return TypedResults.UnprocessableEntity(new ApiError("Business rule broken", e.Message, e.Code));
     }
     catch (CoffeeConflictException)
     {
-        return TypedResults.Conflict();
+        return TypedResults.Conflict(new ApiError("Coffee was changed by someone else", "Reload the coffee and try again.", "coffee.conflict"));
     }
 });
 
