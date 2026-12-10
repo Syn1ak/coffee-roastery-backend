@@ -898,3 +898,26 @@ Commit as `4a: ...`.
   `coffee.already-retired`, `coffee.retired-cannot-be-published`, `coffee.no-price`);
   the 422 `ApiError.Code` is `e.Code`. 409 `Detail` is now "Reload the coffee and try
   again." Verified 4 rules by curl; 409 not re-verified.
+- Step 3 written 2026-12-10 (user's request, Claude wrote it; **teach-back and the two
+  step 3 sentences are owed**). Decisions: the log-matching id is a new field
+  `ApiError.TraceId` (nullable, set only on 500s), value
+  `Activity.Current?.Id ?? HttpContext.TraceIdentifier` (the same value the framework's
+  own error responses use), logged as `Unhandled error. TraceId: {TraceId}`. 500s keep a
+  `Code` (`server.error`) so every non-2xx has one shape. A third `catch (Exception e)`
+  in all four endpoints; the GET now returns `Results<Ok<…>, InternalServerError<ApiError>>`.
+  Cases c/d: the price endpoint takes `string size` and `HttpRequest` and parses both by
+  hand (`Enum.TryParse` + `Enum.IsDefined`, `HasJsonContentType`, `ReadFromJsonAsync`
+  with `catch (JsonException)`), new codes `request.bag-size-unknown`, `request.not-json`,
+  `request.body-invalid`. Verified in Development by curl: c, `7`, d, no content type →
+  400 `ApiError`; b → 422; GET → 200. Case f (500) not verified yet — step 5's re-run.
+  Known costs left for step 4: `catch (Exception)` also catches `OperationCanceledException`
+  when the client disconnects and logs it as an error; OpenAPI loses the body and
+  bag-size types (matters in 4d).
+- Next: user writes the two step 3 sentences, then step 4.
+- 2026-12-10, after step 3: the user asked about HttpContext/HttpRequest, `ILogger<Program>`,
+  `Activity` vs `TraceIdentifier`, `Enum.TryParse`/`IsDefined`, and `payload is null`.
+  Study notes in `docs/study/4a-step3-notes.md`. Tested on .NET 10: framework enum binding
+  is `Enum.TryParse` (case-sensitive) with no `IsDefined`, so `/prices/7` bound to
+  `(BagSize)7` and was saved as `bag_size = '7'` before step 3. Open, user's call:
+  should `Coffee.SetPrice` guard undefined sizes (Domain), and should the endpoint accept
+  names only (it still takes `1`, `01`, `Grams250,Kilogram1` as `Kilogram1`)?
